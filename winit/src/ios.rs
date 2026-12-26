@@ -1,7 +1,7 @@
 //! What winit 0.30 and `window_clipboard` lack on iOS.
 #![allow(unsafe_code)]
 
-use crate::core;
+use crate::core::{self, theme};
 
 use objc2::rc::Retained;
 use objc2_foundation::{MainThreadMarker, NSObjectProtocol, NSString};
@@ -11,16 +11,31 @@ use winit::window::Window;
 
 use std::sync::Mutex;
 
-static EVENTS: Mutex<Vec<core::Event>> = Mutex::new(Vec::new());
+static QUEUE: Mutex<Vec<Injected>> = Mutex::new(Vec::new());
+
+pub(crate) enum Injected {
+    Event(core::Event),
+    Theme(theme::Mode),
+}
 
 /// Delivers an event to every open window, as if winit had produced it. Call
 /// it on the main thread, where the event loop then runs before it waits again.
 pub fn send_event(event: core::Event) {
-    EVENTS.lock().expect("Lock iOS event queue").push(event);
+    push(Injected::Event(event));
 }
 
-pub(crate) fn drain_events() -> Vec<core::Event> {
-    std::mem::take(&mut *EVENTS.lock().expect("Lock iOS event queue"))
+/// Reports the system's light or dark mode, which iced then exposes through
+/// `system::theme_changes`. Call it on the main thread, like [`send_event`].
+pub fn set_system_theme(mode: theme::Mode) {
+    push(Injected::Theme(mode));
+}
+
+fn push(injected: Injected) {
+    QUEUE.lock().expect("Lock iOS event queue").push(injected);
+}
+
+pub(crate) fn drain() -> Vec<Injected> {
+    std::mem::take(&mut *QUEUE.lock().expect("Lock iOS event queue"))
 }
 
 /// Shows the window in the app's scene. Apps built with the iOS 27 SDK have to

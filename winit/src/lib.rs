@@ -37,6 +37,12 @@ pub mod android;
 #[cfg(target_os = "ios")]
 pub mod ios;
 
+// ANDROID, iOS: both queue events for the event loop in the same way.
+#[cfg(target_os = "android")]
+use android as mobile;
+#[cfg(target_os = "ios")]
+use ios as mobile;
+
 mod error;
 mod proxy;
 mod window;
@@ -747,8 +753,8 @@ async fn run_instance<P>(
                     .map(conversion::theme_mode)
                     .unwrap_or_default();
 
-                // ANDROID: winit reports no window theme there; keep the one from `android::set_system_theme`.
-                if cfg!(not(target_os = "android"))
+                // ANDROID, iOS: winit reports no window theme there; keep the one from `set_system_theme`.
+                if cfg!(not(any(target_os = "android", target_os = "ios")))
                     && system_theme != window_theme
                 {
                     system_theme = window_theme;
@@ -816,26 +822,17 @@ async fn run_instance<P>(
                 is_window_opening = false;
             }
             Event::EventLoopAwakened(event) => {
-                // iOS: pick up what the app queued since the last wake-up.
-                #[cfg(target_os = "ios")]
-                for event in ios::drain_events() {
-                    for (id, window) in window_manager.iter_mut() {
-                        events.push((id, event.clone()));
-                        window.raw.request_redraw();
-                    }
-                }
-
-                // ANDROID: pick up what Java callbacks queued since the last wake-up.
-                #[cfg(target_os = "android")]
-                for injected in android::drain() {
+                // ANDROID, iOS: pick up what Java callbacks or UIKit queued since the last wake-up.
+                #[cfg(any(target_os = "android", target_os = "ios"))]
+                for injected in mobile::drain() {
                     match injected {
-                        android::Injected::Event(event) => {
+                        mobile::Injected::Event(event) => {
                             for (id, window) in window_manager.iter_mut() {
                                 events.push((id, event.clone()));
                                 window.raw.request_redraw();
                             }
                         }
-                        android::Injected::Theme(mode) => {
+                        mobile::Injected::Theme(mode) => {
                             run_action(
                                 Action::System(system::Action::NotifyTheme(
                                     mode,
