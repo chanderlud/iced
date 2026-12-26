@@ -33,6 +33,10 @@ pub mod conversion;
 #[cfg(target_os = "android")]
 pub mod android;
 
+// iOS: what winit 0.30 lacks there.
+#[cfg(target_os = "ios")]
+pub mod ios;
+
 mod error;
 mod proxy;
 mod window;
@@ -150,7 +154,7 @@ where
 
     let (event_sender, event_receiver) = mpsc::unbounded();
     let (control_sender, control_receiver) = mpsc::unbounded();
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     let deferred_control_sender = control_sender.clone();
     let (system_theme_sender, system_theme_receiver) = oneshot::channel();
 
@@ -182,11 +186,12 @@ where
         canvas: Option<web_sys::HtmlCanvasElement>,
 
         // ANDROID: windows can only be created while Android provides a native window, i.e. between `resumed` and `suspended`. Earlier requests wait here.
-        #[cfg(target_os = "android")]
+        // iOS: a window needs a scene, which exists by the first `resumed`.
+        #[cfg(any(target_os = "android", target_os = "ios"))]
         has_native_window: bool,
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", target_os = "ios"))]
         deferred: Vec<Control>,
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", target_os = "ios"))]
         control_sender: mpsc::UnboundedSender<Control>,
     }
 
@@ -202,11 +207,11 @@ where
         #[cfg(target_arch = "wasm32")]
         canvas: None,
 
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", target_os = "ios"))]
         has_native_window: false,
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", target_os = "ios"))]
         deferred: Vec::new(),
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", target_os = "ios"))]
         control_sender: deferred_control_sender,
     };
 
@@ -228,7 +233,7 @@ where
             }
 
             // ANDROID: the native window exists again; replay deferred window requests and rebuild surfaces.
-            #[cfg(target_os = "android")]
+            #[cfg(any(target_os = "android", target_os = "ios"))]
             {
                 self.has_native_window = true;
 
@@ -362,7 +367,7 @@ where
                                     }
                                 }
                             }
-                            #[cfg(target_os = "android")]
+                            #[cfg(any(target_os = "android", target_os = "ios"))]
                             control @ Control::CreateWindow { .. }
                                 if !self.has_native_window =>
                             {
@@ -403,6 +408,14 @@ where
                                         .with_canvas(self.canvas.take())
                                 };
 
+                                // iOS: the size is meant for a desktop. Without one, the window fills the screen.
+                                #[cfg(target_os = "ios")]
+                                let window_attributes = {
+                                    let mut attributes = window_attributes;
+                                    attributes.inner_size = None;
+                                    attributes
+                                };
+
                                 log::info!(
                                     "Window attributes for id `{id:#?}`: {window_attributes:#?}"
                                 );
@@ -420,6 +433,9 @@ where
                                 let window = event_loop
                                     .create_window(window_attributes)
                                     .expect("Create window");
+
+                                #[cfg(target_os = "ios")]
+                                ios::attach_to_scene(&window);
 
                                 #[cfg(target_os = "macos")]
                                 if let Some(position) = position {
@@ -549,7 +565,7 @@ enum Event<Message: 'static> {
     },
     EventLoopAwakened(winit::event::Event<Message>),
     Exit,
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     Resumed,
     #[cfg(target_os = "android")]
     Suspended,
@@ -800,6 +816,15 @@ async fn run_instance<P>(
                 is_window_opening = false;
             }
             Event::EventLoopAwakened(event) => {
+                // iOS: pick up what the app queued since the last wake-up.
+                #[cfg(target_os = "ios")]
+                for event in ios::drain_events() {
+                    for (id, window) in window_manager.iter_mut() {
+                        events.push((id, event.clone()));
+                        window.raw.request_redraw();
+                    }
+                }
+
                 // ANDROID: pick up what Java callbacks queued since the last wake-up.
                 #[cfg(target_os = "android")]
                 for injected in android::drain() {
@@ -1460,7 +1485,7 @@ async fn run_instance<P>(
                     window.surface = None;
                 }
             }
-            #[cfg(target_os = "android")]
+            #[cfg(any(target_os = "android", target_os = "ios"))]
             Event::Resumed => {
                 let Some(compositor) = compositor.as_mut() else {
                     continue;

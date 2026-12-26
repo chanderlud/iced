@@ -61,6 +61,14 @@ impl Clipboard {
             };
         }
 
+        // iOS: the backend in window_clipboard is not implemented.
+        #[cfg(target_os = "ios")]
+        return match kind {
+            Kind::Standard => crate::ios::read_clipboard(),
+            Kind::Primary => None,
+        };
+
+        #[cfg(not(target_os = "ios"))]
         match &self.state {
             State::Connected { clipboard, .. } => match kind {
                 Kind::Standard => clipboard.read().ok(),
@@ -82,6 +90,13 @@ impl Clipboard {
             return;
         }
 
+        // iOS: see read.
+        #[cfg(target_os = "ios")]
+        if kind == Kind::Standard {
+            crate::ios::write_clipboard(&contents);
+        }
+
+        #[cfg(not(target_os = "ios"))]
         match &mut self.state {
             State::Connected { clipboard, .. } => {
                 let result = match kind {

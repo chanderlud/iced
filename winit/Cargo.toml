@@ -44,3 +44,9 @@ wasm-bindgen-futures.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 mundy.workspace = true
 mundy.optional = true
+
+# The versions that winit uses
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.5.2"
+objc2-foundation = { version = "0.2.2", features = ["NSEnumerator", "NSSet", "NSString", "NSThread"] }
+objc2-ui-kit = { version = "0.2.2", features = ["UIApplication", "UIPasteboard", "UIResponder", "UIScene", "UIView", "UIWindow", "UIWindowScene"] }
